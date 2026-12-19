@@ -15,15 +15,13 @@
 //! which only Verus reads, and `trusted.rs` holds what they trust.
 use std::vec::Vec;
 
-use vstd::bytes::{u32_from_le_bytes, u64_from_le_bytes};
+#[cfg(verus_only)]
+use vstd::bytes::{spec_u32_to_le_bytes, spec_u64_to_le_bytes};
+#[cfg(verus_only)]
 use vstd::prelude::*;
-use vstd::slice::slice_subrange;
 
 use super::trusted::{Crc32c, LittleEndian};
 use super::{WalError, WalStorage};
-
-#[cfg(verus_only)]
-use vstd::bytes::{spec_u32_to_le_bytes, spec_u64_to_le_bytes};
 
 /// One key's insert or removal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,10 +55,9 @@ impl RecordAddress {
     }
 }
 
-verus! {
-
 /// Where a record lies: its WAL file, its offset in it, and its length.
 /// The index keeps it, to read the record back.
+#[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordAddress {
     pub(super) file: u64,
@@ -69,9 +66,11 @@ pub struct RecordAddress {
 }
 
 /// A record's bytes before its key: CRC, LSN, both lengths and kind.
+#[cfg_attr(verus_only, verus_verify)]
 const RECORD_HEADER_LEN: usize = 21;
 
 /// A record's kind.
+#[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Insert,
@@ -80,44 +79,46 @@ pub(super) enum Kind {
     Claim,
 }
 
+#[cfg_attr(verus_only, verus_verify)]
 impl Kind {
-    /// The kind byte of a record of this kind: 1, 2 or 3, plus 0x80 on an
-    /// append's last record.
-    pub(super) open spec fn spec_byte(self, last_in_append: bool) -> u8 {
-        let byte: u8 = match self {
-            Kind::Insert => 1,
-            Kind::Remove => 2,
-            Kind::Claim => 3,
-        };
-        if last_in_append {
-            (byte + 0x80) as u8
-        } else {
-            byte
+    #[cfg(verus_only)]
+    verus_impl! {
+        /// The kind byte of a record of this kind: 1, 2 or 3, plus 0x80 on an
+        /// append's last record.
+        pub(super) open spec fn spec_byte(self, last_in_append: bool) -> u8 {
+            let byte: u8 = match self {
+                Kind::Insert => 1,
+                Kind::Remove => 2,
+                Kind::Claim => 3,
+            };
+            if last_in_append {
+                (byte + 0x80) as u8
+            } else {
+                byte
+            }
         }
     }
 
-    fn byte(self, last_in_append: bool) -> (byte: u8)
+    #[cfg_attr(verus_only, verus_spec(byte =>
         ensures
             byte == self.spec_byte(last_in_append),
-    {
+    ))]
+    fn byte(self, last_in_append: bool) -> u8 {
         let byte: u8 = match self {
             Kind::Insert => 1,
             Kind::Remove => 2,
             Kind::Claim => 3,
         };
-        if last_in_append {
-            byte + 0x80
-        } else {
-            byte
-        }
+        if last_in_append { byte + 0x80 } else { byte }
     }
 
     /// The kind of a kind byte, and whether its record is its append's last.
-    fn of_byte(byte: u8) -> (kind: Option<(Kind, bool)>)
+    #[cfg_attr(verus_only, verus_spec(kind =>
         ensures
             forall|k: Kind, last: bool| #[trigger]
                 k.spec_byte(last) == byte <==> kind == Some((k, last)),
-    {
+    ))]
+    fn of_byte(byte: u8) -> Option<(Kind, bool)> {
         match byte {
             1 => Some((Kind::Insert, false)),
             2 => Some((Kind::Remove, false)),
@@ -131,6 +132,7 @@ impl Kind {
 }
 
 /// A record as the WAL stores it.
+#[cfg_attr(verus_only, verus_verify)]
 pub(super) struct StoredRecord<'a> {
     pub(super) lsn: u64,
     pub(super) kind: Kind,
@@ -139,6 +141,8 @@ pub(super) struct StoredRecord<'a> {
     pub(super) value: &'a [u8],
 }
 
+#[cfg(verus_only)]
+verus! {
 impl<'a> StoredRecord<'a> {
     /// Whether its key's and value's lengths fit the `u32`s its bytes keep
     /// them in.
@@ -172,15 +176,18 @@ impl<'a> StoredRecord<'a> {
         }
     }
 }
+} // verus!
 
+#[cfg_attr(verus_only, verus_verify)]
 impl<'a> StoredRecord<'a> {
     /// Writes the record's bytes to the end of `out`.
-    pub(super) fn encode(&self, out: &mut Vec<u8>)
+    #[cfg_attr(verus_only, verus_spec(
         requires
             self.fits(),
         ensures
             final(out)@ == old(out)@ + self.bytes(),
-    {
+    ))]
+    pub(super) fn encode(&self, out: &mut Vec<u8>) {
         let start = out.len();
         // A zero CRC, written over once the CRC of the bytes after it is known.
         LittleEndian::push_u32(out, 0);
@@ -190,13 +197,15 @@ impl<'a> StoredRecord<'a> {
         out.push(self.kind.byte(self.last_in_append));
         out.extend_from_slice(self.key);
         out.extend_from_slice(self.value);
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             self.lemma_pushed(old(out)@, out@);
         }
         let end = out.len();
-        let crc = Crc32c::of(slice_subrange(out.as_slice(), start + 4, end));
+        let crc = Crc32c::of(&out.as_slice()[start + 4..end]);
         LittleEndian::write_u32(out.as_mut_slice(), start, crc);
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             self.lemma_crc_written(old(out)@, out@);
         }
     }
@@ -204,23 +213,25 @@ impl<'a> StoredRecord<'a> {
     /// The record at the start of `bytes`, if one is: it decodes a record
     /// only if `bytes` start with its bytes, and every record they start
     /// with.
-    pub(super) fn decode(bytes: &'a [u8]) -> (decoded: Option<Self>)
+    #[cfg_attr(verus_only, verus_spec(decoded =>
         ensures
             decoded matches Some(record) ==> record.fits() && record.bytes().is_prefix_of(bytes@),
             forall|record: StoredRecord<'a>|
                 record.fits() && #[trigger] record.bytes().is_prefix_of(bytes@) ==> (
                 decoded matches Some(decoded) && decoded == record),
-    {
-        proof {
+    ))]
+    pub(super) fn decode(bytes: &'a [u8]) -> Option<Self> {
+        #[cfg(verus_only)]
+        proof! {
             Self::lemma_read_from(bytes@);
         }
         if bytes.len() < RECORD_HEADER_LEN {
             return None;
         }
-        let crc = u32_from_le_bytes(slice_subrange(bytes, 0, 4));
-        let lsn = u64_from_le_bytes(slice_subrange(bytes, 4, 12));
-        let key_len = u32_from_le_bytes(slice_subrange(bytes, 12, 16)) as usize;
-        let value_len = u32_from_le_bytes(slice_subrange(bytes, 16, 20)) as usize;
+        let crc = LittleEndian::read_u32(&bytes[0..4]);
+        let lsn = LittleEndian::read_u64(&bytes[4..12]);
+        let key_len = LittleEndian::read_u32(&bytes[12..16]) as usize;
+        let value_len = LittleEndian::read_u32(&bytes[16..20]) as usize;
         let (kind, last_in_append) = Kind::of_byte(bytes[20])?;
         if key_len > bytes.len() - RECORD_HEADER_LEN {
             return None;
@@ -230,33 +241,41 @@ impl<'a> StoredRecord<'a> {
             return None;
         }
         let len = key_end + value_len;
-        if Crc32c::of(slice_subrange(bytes, 4, len)) != crc {
+        if Crc32c::of(&bytes[4..len]) != crc {
             return None;
         }
-        let key = slice_subrange(bytes, RECORD_HEADER_LEN, key_end);
-        let value = slice_subrange(bytes, key_end, len);
-        let decoded = Self { lsn, kind, last_in_append, key, value };
-        proof {
+        let key = &bytes[RECORD_HEADER_LEN..key_end];
+        let value = &bytes[key_end..len];
+        let decoded = Self {
+            lsn,
+            kind,
+            last_in_append,
+            key,
+            value,
+        };
+        #[cfg(verus_only)]
+        proof! {
             decoded.lemma_only_record(bytes@);
         }
         Some(decoded)
     }
 
     /// Its length in bytes.
-    pub(super) fn len(&self) -> (len: usize)
+    #[cfg_attr(verus_only, verus_spec(len =>
         requires
             self.bytes().len() <= usize::MAX,
         ensures
             len == self.bytes().len(),
-    {
-        proof {
+    ))]
+    pub(super) fn len(&self) -> usize {
+        #[cfg(verus_only)]
+        proof! {
             self.lemma_len();
         }
         RECORD_HEADER_LEN + self.key.len() + self.value.len()
     }
 }
 
-} // verus!
 #[cfg(test)]
 mod tests {
     use super::*;

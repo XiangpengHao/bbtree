@@ -9,6 +9,7 @@
 //! What this file states is what to review: `inline_key/lemmas.rs` holds
 //! the proofs, which Verus checks, and `std_specs.rs` what the std functions
 //! called here do, trusted.
+#[cfg(verus_only)]
 use vstd::prelude::*;
 
 use super::std_specs::BigEndian;
@@ -19,8 +20,8 @@ pub(super) mod lemmas;
 #[cfg(verus_only)]
 use lemmas::*;
 
+#[cfg(verus_only)]
 verus! {
-
 /// Byte `index` of `encoding`, zero past its end.
 pub(crate) open spec fn padded_byte(encoding: Seq<u8>, index: int) -> u8 {
     if 0 <= index < encoding.len() {
@@ -71,30 +72,44 @@ pub(crate) open spec fn lexicographically_before(left: Seq<u8>, right: Seq<u8>) 
             < right[index]) || (left.len() < right.len() && forall|index: int|
         0 <= index < left.len() ==> left[index] == right[index])
 }
+} // verus!
 
 /// A key type whose inline keys keep `InlineKey`'s contract.
+#[cfg_attr(verus_only, verus_verify)]
 pub(crate) trait ProvenInlineKey {
     /// The key's encoding.
-    spec fn encoding(&self) -> Seq<u8>;
+    #[cfg(verus_only)]
+    #[verifier::spec]
+    #[verus_spec]
+    fn encoding(&self) -> Seq<u8>;
 
     /// Whether `self` orders before `other` by the key's `Ord`.
-    spec fn orders_before(&self, other: &Self) -> bool;
+    #[cfg(verus_only)]
+    #[verifier::spec]
+    #[verus_spec]
+    fn orders_before(&self, other: &Self) -> bool;
 
     /// The key's inline key at `offset`.
-    fn inline_key_at(&self, offset: usize) -> (inline_key: u64)
+    #[cfg_attr(verus_only, verus_spec(inline_key =>
         ensures
             inline_key == inline_key_at(self.encoding(), offset as int),
-    ;
+    ))]
+    fn inline_key_at(&self, offset: usize) -> u64;
 
     /// Keys order like their encodings, both padded with zeros.
-    proof fn lemma_orders_like_encoding(&self, other: &Self)
+    #[cfg(verus_only)]
+    #[verifier::proof]
+    #[verus_spec(
         requires
             sorts_before(self.encoding(), other.encoding()),
         ensures
             self.orders_before(other),
-    ;
+    )]
+    fn lemma_orders_like_encoding(&self, other: &Self);
 }
 
+#[cfg(verus_only)]
+verus! {
 /// Where the encodings of two keys agree before `offset` and their inline
 /// keys there differ, the keys order like the inline keys: what lets a node
 /// search compare inline keys before keys.
@@ -113,15 +128,20 @@ proof fn lemma_inline_keys_order_keys<Key: ProvenInlineKey + ?Sized>(
     lemma_inline_keys_order_encodings(left.encoding(), right.encoding(), offset);
     left.lemma_orders_like_encoding(right);
 }
+} // verus!
 
 /// Its bytes are its encoding.
+#[cfg_attr(verus_only, verus_verify)]
 impl ProvenInlineKey for [u8] {
-    open spec fn encoding(&self) -> Seq<u8> {
-        self@
-    }
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        open spec fn encoding(&self) -> Seq<u8> {
+            self@
+        }
 
-    open spec fn orders_before(&self, other: &Self) -> bool {
-        lexicographically_before(self@, other@)
+        open spec fn orders_before(&self, other: &Self) -> bool {
+            lexicographically_before(self@, other@)
+        }
     }
 
     /// With loads of a fixed size only, so no call to `memcpy`: the 8 bytes
@@ -130,11 +150,12 @@ impl ProvenInlineKey for [u8] {
     /// fewer than 8 bytes, overlapping 4-, 2- or 1-byte loads, shifted the
     /// same way.
     #[inline]
-    #[allow(clippy::collapsible_if)]  // Verus doesn't support let chains.
-    fn inline_key_at(&self, offset: usize) -> (inline_key: u64) {
+    #[allow(clippy::collapsible_if)] // Verus doesn't support let chains.
+    fn inline_key_at(&self, offset: usize) -> u64 {
         if let Some((_, rest)) = self.split_at_checked(offset) {
             if let Some(window) = rest.first_chunk::<8>() {
-                proof {
+                #[cfg(verus_only)]
+                proof! {
                     lemma_eight_bytes(self@, offset as int);
                 }
                 return BigEndian::u64_of(*window);
@@ -142,43 +163,49 @@ impl ProvenInlineKey for [u8] {
         }
         let (word, word_start) = match self.last_chunk::<8>() {
             Some(last) => {
-                proof {
+                #[cfg(verus_only)]
+                proof! {
                     lemma_eight_bytes(self@, self.len() - 8);
                 }
                 (BigEndian::u64_of(*last), self.len() - 8)
-            },
+            }
             None => {
                 let word = if let Some(first) = self.first_chunk::<4>() {
                     let last = self.last_chunk::<4>().expect("the first four bytes fit");
-                    proof {
+                    #[cfg(verus_only)]
+                    proof! {
                         lemma_four_to_seven_bytes(self@);
                     }
-                    ((BigEndian::u32_of(*first) as u64) << 32) | ((BigEndian::u32_of(*last) as u64)
-                        << (8 * (8 - self.len())))
+                    ((BigEndian::u32_of(*first) as u64) << 32)
+                        | ((BigEndian::u32_of(*last) as u64) << (8 * (8 - self.len())))
                 } else if let Some(first) = self.first_chunk::<2>() {
                     let last = *self.last().expect("the first two bytes fit");
-                    proof {
+                    #[cfg(verus_only)]
+                    proof! {
                         lemma_two_or_three_bytes(self@);
                     }
-                    ((BigEndian::u16_of(*first) as u64) << 48) | ((last as u64) << (8 * (8
-                        - self.len())))
+                    ((BigEndian::u16_of(*first) as u64) << 48)
+                        | ((last as u64) << (8 * (8 - self.len())))
                 } else if let Some(first) = self.first() {
-                    proof {
+                    #[cfg(verus_only)]
+                    proof! {
                         lemma_one_byte(self@);
                     }
                     (*first as u64) << 56
                 } else {
-                    proof {
+                    #[cfg(verus_only)]
+                    proof! {
                         lemma_inline_key_past_end(self@, 0);
                     }
                     0
                 };
                 (word, 0)
-            },
+            }
         };
         // The window starts past `word_start`, as it didn't fit.
         let shift_bytes = (offset - word_start).min(8);
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             if shift_bytes < 8 {
                 lemma_shifted_inline_key(self@, word_start as int, shift_bytes as u64);
             } else {
@@ -188,55 +215,67 @@ impl ProvenInlineKey for [u8] {
         word.checked_shl((8 * shift_bytes) as u32).unwrap_or(0)
     }
 
-    proof fn lemma_orders_like_encoding(&self, other: &Self) {
-        lemma_byte_strings_order_like_bytes(self@, other@);
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        proof fn lemma_orders_like_encoding(&self, other: &Self) {
+            lemma_byte_strings_order_like_bytes(self@, other@);
+        }
     }
 }
 
 /// Its big-endian bytes, which order like it.
+#[cfg_attr(verus_only, verus_verify)]
 impl ProvenInlineKey for u64 {
-    open spec fn encoding(&self) -> Seq<u8> {
-        Seq::new(8, |index: int| byte_of(*self, index))
-    }
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        open spec fn encoding(&self) -> Seq<u8> {
+            Seq::new(8, |index: int| byte_of(*self, index))
+        }
 
-    open spec fn orders_before(&self, other: &Self) -> bool {
-        *self < *other
+        open spec fn orders_before(&self, other: &Self) -> bool {
+            *self < *other
+        }
     }
 
     /// The bytes before `offset` shifted out, which leaves the window on
     /// top, zeros after the last byte.
     #[inline]
-    fn inline_key_at(&self, offset: usize) -> (inline_key: u64) {
-        proof {
+    fn inline_key_at(&self, offset: usize) -> u64 {
+        #[cfg(verus_only)]
+        proof! {
             lemma_u64_inline_key(*self, offset as int);
         }
-        if offset < 8 {
-            *self << (8 * offset)
-        } else {
-            0
-        }
+        if offset < 8 { *self << (8 * offset) } else { 0 }
     }
 
-    proof fn lemma_orders_like_encoding(&self, other: &Self) {
-        lemma_u64s_order_like_encodings(*self, *other);
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        proof fn lemma_orders_like_encoding(&self, other: &Self) {
+            lemma_u64s_order_like_encodings(*self, *other);
+        }
     }
 }
 
 /// Its big-endian bytes, which order like it.
+#[cfg_attr(verus_only, verus_verify)]
 impl ProvenInlineKey for u128 {
-    open spec fn encoding(&self) -> Seq<u8> {
-        Seq::new(16, |index: int| (*self >> (120 - 8 * index) as u64) as u8)
-    }
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        open spec fn encoding(&self) -> Seq<u8> {
+            Seq::new(16, |index: int| (*self >> (120 - 8 * index) as u64) as u8)
+        }
 
-    open spec fn orders_before(&self, other: &Self) -> bool {
-        *self < *other
+        open spec fn orders_before(&self, other: &Self) -> bool {
+            *self < *other
+        }
     }
 
     /// The bytes before `offset` shifted out, which leaves the window in the
     /// top 8 bytes, zeros after the last byte.
     #[inline]
-    fn inline_key_at(&self, offset: usize) -> (inline_key: u64) {
-        proof {
+    fn inline_key_at(&self, offset: usize) -> u64 {
+        #[cfg(verus_only)]
+        proof! {
             lemma_u128_inline_key(*self, offset as int);
         }
         if offset < 16 {
@@ -246,59 +285,74 @@ impl ProvenInlineKey for u128 {
         }
     }
 
-    proof fn lemma_orders_like_encoding(&self, other: &Self) {
-        lemma_u128s_order_like_encodings(*self, *other);
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        proof fn lemma_orders_like_encoding(&self, other: &Self) {
+            lemma_u128s_order_like_encodings(*self, *other);
+        }
     }
 }
 
 /// That of its bits with the sign bit flipped, as a `u64`: big-endian bytes
 /// that order like it, negatives first.
+#[cfg_attr(verus_only, verus_verify)]
 impl ProvenInlineKey for i64 {
-    open spec fn encoding(&self) -> Seq<u8> {
-        ((*self as u64) ^ (1u64 << 63)).encoding()
-    }
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        open spec fn encoding(&self) -> Seq<u8> {
+            ((*self as u64) ^ (1u64 << 63)).encoding()
+        }
 
-    open spec fn orders_before(&self, other: &Self) -> bool {
-        *self < *other
+        open spec fn orders_before(&self, other: &Self) -> bool {
+            *self < *other
+        }
     }
 
     #[inline]
-    fn inline_key_at(&self, offset: usize) -> (inline_key: u64) {
+    fn inline_key_at(&self, offset: usize) -> u64 {
         (*self as u64 ^ (1 << 63)).inline_key_at(offset)
     }
 
-    proof fn lemma_orders_like_encoding(&self, other: &Self) {
-        lemma_u64s_order_like_encodings(
-            (*self as u64) ^ (1u64 << 63),
-            (*other as u64) ^ (1u64 << 63),
-        );
-        lemma_flipped_sign_orders_i64(*self, *other);
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        proof fn lemma_orders_like_encoding(&self, other: &Self) {
+            lemma_u64s_order_like_encodings(
+                (*self as u64) ^ (1u64 << 63),
+                (*other as u64) ^ (1u64 << 63),
+            );
+            lemma_flipped_sign_orders_i64(*self, *other);
+        }
     }
 }
 
 /// That of its bits with the sign bit flipped, as a `u128`: big-endian bytes
 /// that order like it, negatives first.
+#[cfg_attr(verus_only, verus_verify)]
 impl ProvenInlineKey for i128 {
-    open spec fn encoding(&self) -> Seq<u8> {
-        ((*self as u128) ^ (1u128 << 127)).encoding()
-    }
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        open spec fn encoding(&self) -> Seq<u8> {
+            ((*self as u128) ^ (1u128 << 127)).encoding()
+        }
 
-    open spec fn orders_before(&self, other: &Self) -> bool {
-        *self < *other
+        open spec fn orders_before(&self, other: &Self) -> bool {
+            *self < *other
+        }
     }
 
     #[inline]
-    fn inline_key_at(&self, offset: usize) -> (inline_key: u64) {
+    fn inline_key_at(&self, offset: usize) -> u64 {
         (*self as u128 ^ (1 << 127)).inline_key_at(offset)
     }
 
-    proof fn lemma_orders_like_encoding(&self, other: &Self) {
-        lemma_u128s_order_like_encodings(
-            (*self as u128) ^ (1u128 << 127),
-            (*other as u128) ^ (1u128 << 127),
-        );
-        lemma_flipped_sign_orders_i128(*self, *other);
+    #[cfg(verus_only)]
+    verus_trait_impl! {
+        proof fn lemma_orders_like_encoding(&self, other: &Self) {
+            lemma_u128s_order_like_encodings(
+                (*self as u128) ^ (1u128 << 127),
+                (*other as u128) ^ (1u128 << 127),
+            );
+            lemma_flipped_sign_orders_i128(*self, *other);
+        }
     }
 }
-
-} // verus!
