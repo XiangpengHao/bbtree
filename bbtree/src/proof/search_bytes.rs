@@ -9,6 +9,7 @@
 //! called here do, trusted.
 use core::cmp::Ordering;
 
+#[cfg(verus_only)]
 use vstd::prelude::*;
 
 use super::inline_key::ProvenInlineKey;
@@ -29,12 +30,13 @@ mod lemmas;
 #[cfg(verus_only)]
 use lemmas::*;
 
-verus! {
-
 /// How many bytes a search's check against what every key shares tests for
 /// equality at once ([`SearchBytes::cmp_prefix`]).
+#[cfg_attr(verus_only, verus_verify)]
 const SHARED_PREFIX_CHUNK_LEN: usize = 32;
 
+#[cfg(verus_only)]
+verus! {
 /// Whether `ordering` is how std orders the byte string `left` against
 /// `right` (`<[u8]>::cmp`).
 pub(crate) open spec fn is_std_cmp(ordering: Ordering, left: Seq<u8>, right: Seq<u8>) -> bool {
@@ -49,17 +51,21 @@ pub(crate) open spec fn is_std_cmp(ordering: Ordering, left: Seq<u8>, right: Seq
 pub(crate) open spec fn padded_prefix(encoding: Seq<u8>, len: nat) -> Seq<u8> {
     Seq::new(len, |index: int| padded_byte(encoding, index))
 }
+} // verus!
 
 /// The bytes of a std byte string being searched for. Windows read these
 /// bytes directly: a search visits only a few prefix lengths, so preparing
 /// every possible window would copy mostly bytes that it never reads. Std
 /// byte strings' `InlineKey::cmp_from` and `InlineKey::cmp_prefix` compare
 /// them too.
+#[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy)]
 pub(crate) struct SearchBytes<'q> {
     bytes: &'q [u8],
 }
 
+#[cfg(verus_only)]
+verus! {
 impl View for SearchBytes<'_> {
     type V = Seq<u8>;
 
@@ -67,21 +73,25 @@ impl View for SearchBytes<'_> {
         self.bytes@
     }
 }
+} // verus!
 
+#[cfg_attr(verus_only, verus_verify)]
 impl<'q> SearchBytes<'q> {
     #[inline]
-    pub(crate) fn new(bytes: &'q [u8]) -> (search: Self)
+    #[cfg_attr(verus_only, verus_spec(search =>
         ensures
             search@ == bytes@,
-    {
+    ))]
+    pub(crate) fn new(bytes: &'q [u8]) -> Self {
         Self { bytes }
     }
 
     #[inline]
-    pub(crate) fn bytes(&self) -> (bytes: &'q [u8])
+    #[cfg_attr(verus_only, verus_spec(bytes =>
         ensures
             bytes@ == self@,
-    {
+    ))]
+    pub(crate) fn bytes(&self) -> &'q [u8] {
         self.bytes
     }
 
@@ -91,10 +101,11 @@ impl<'q> SearchBytes<'q> {
     /// prefix. Long queries keep their direct load. Fixed arrays use their
     /// constant-length path.
     #[inline(always)]
-    pub(crate) fn inline_key_at(&self, offset: usize) -> (inline_key: u64)
+    #[cfg_attr(verus_only, verus_spec(inline_key =>
         ensures
             inline_key == inline_key_at(self@, offset as int),
-    {
+    ))]
+    pub(crate) fn inline_key_at(&self, offset: usize) -> u64 {
         let last = match self.bytes.last_chunk::<8>() {
             Some(last) => last,
             None => return self.bytes.inline_key_at(offset),
@@ -102,15 +113,19 @@ impl<'q> SearchBytes<'q> {
         let last_start = self.bytes.len() - 8;
         if offset <= last_start {
             // The whole window fits, including when it ends at the last byte.
-            proof {
+            #[cfg(verus_only)]
+            proof! {
                 lemma_eight_bytes(self@, offset as int);
             }
             return BigEndian::u64_of(
-                *self.bytes[offset..].first_chunk::<8>().expect("a whole word fits"),
+                *self.bytes[offset..]
+                    .first_chunk::<8>()
+                    .expect("a whole word fits"),
             );
         }
         let shift = (offset - last_start).min(8);
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             lemma_eight_bytes(self@, last_start as int);
             if shift < 8 {
                 lemma_shifted_inline_key(self@, last_start as int, shift as u64);
@@ -118,16 +133,19 @@ impl<'q> SearchBytes<'q> {
                 lemma_inline_key_past_end(self@, offset as int);
             }
         }
-        BigEndian::u64_of(*last).checked_shl((8 * shift) as u32).unwrap_or(0)
+        BigEndian::u64_of(*last)
+            .checked_shl((8 * shift) as u32)
+            .unwrap_or(0)
     }
 
     /// The chunk of `bytes` at `offset`, if they have all of it.
     #[inline(always)]
-    fn chunk_at(bytes: &[u8], offset: usize) -> (chunk: Option<&[u8; SHARED_PREFIX_CHUNK_LEN]>)
+    #[cfg_attr(verus_only, verus_spec(chunk =>
         ensures
             chunk matches Some(chunk) ==> offset + SHARED_PREFIX_CHUNK_LEN <= bytes@.len() && chunk@
                 == bytes@.subrange(offset as int, offset + SHARED_PREFIX_CHUNK_LEN),
-    {
+    ))]
+    fn chunk_at(bytes: &[u8], offset: usize) -> Option<&[u8; SHARED_PREFIX_CHUNK_LEN]> {
         match bytes.split_at_checked(offset) {
             Some((_, rest)) => rest.first_chunk(),
             None => None,
@@ -137,15 +155,19 @@ impl<'q> SearchBytes<'q> {
     /// Whether the key and `prefix` both have the chunk at `offset`, and it
     /// is the same.
     #[inline(always)]
-    fn shares_chunk_at(&self, prefix: &[u8], offset: usize) -> (shares: bool)
+    #[cfg_attr(verus_only, verus_spec(shares =>
         ensures
             shares ==> offset + SHARED_PREFIX_CHUNK_LEN <= self@.len() && offset
                 + SHARED_PREFIX_CHUNK_LEN <= prefix@.len() && self@.subrange(
                 offset as int,
                 offset + SHARED_PREFIX_CHUNK_LEN,
             ) == prefix@.subrange(offset as int, offset + SHARED_PREFIX_CHUNK_LEN),
-    {
-        match (Self::chunk_at(self.bytes, offset), Self::chunk_at(prefix, offset)) {
+    ))]
+    fn shares_chunk_at(&self, prefix: &[u8], offset: usize) -> bool {
+        match (
+            Self::chunk_at(self.bytes, offset),
+            Self::chunk_at(prefix, offset),
+        ) {
             (Some(query_chunk), Some(prefix_chunk)) => ByteArrays::equal(query_chunk, prefix_chunk),
             _ => false,
         }
@@ -164,22 +186,25 @@ impl<'q> SearchBytes<'q> {
     /// Always inlined, with no call: a call anywhere in the search loop
     /// makes every search keep its state in stack slots (D41).
     #[inline(always)]
-    pub(crate) fn cmp_prefix(&self, prefix: &[u8]) -> (ordering: Ordering)
+    #[cfg_attr(verus_only, verus_spec(ordering =>
         ensures
             is_std_cmp(ordering, padded_prefix(self@, prefix@.len()), prefix@),
-    {
+    ))]
+    pub(crate) fn cmp_prefix(&self, prefix: &[u8]) -> Ordering {
         let query = self.bytes;
         let end = prefix.len();
         let mut offset = 0;
-        while end - offset >= SHARED_PREFIX_CHUNK_LEN && self.shares_chunk_at(prefix, offset)
+        #[cfg_attr(verus_only, verus_spec(
             invariant
                 query@ == self@,
                 end == prefix@.len(),
                 offset <= end,
                 agree_before(padded_prefix(self@, prefix@.len()), prefix@, offset as int),
             decreases end - offset,
-        {
-            proof {
+        ))]
+        while end - offset >= SHARED_PREFIX_CHUNK_LEN && self.shares_chunk_at(prefix, offset) {
+            #[cfg(verus_only)]
+            proof! {
                 lemma_equal_chunk_agrees(
                     self@,
                     prefix@,
@@ -189,10 +214,11 @@ impl<'q> SearchBytes<'q> {
             }
             offset += SHARED_PREFIX_CHUNK_LEN;
         }
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             axiom_byte_slice_fits_isize(prefix);
         }
-        while offset < end
+        #[cfg_attr(verus_only, verus_spec(
             invariant
                 query@ == self@,
                 end == prefix@.len(),
@@ -200,12 +226,14 @@ impl<'q> SearchBytes<'q> {
                 offset < end + 8,
                 agree_before(padded_prefix(self@, prefix@.len()), prefix@, offset as int),
             decreases end + 8 - offset,
-        {
+        ))]
+        while offset < end {
             let remaining = end - offset;
             let dropped_bits = 8 * 8_usize.saturating_sub(remaining) as u32;
             let query_window = query.inline_key_at(offset) >> dropped_bits;
             let prefix_window = prefix.inline_key_at(offset) >> dropped_bits;
-            proof {
+            #[cfg(verus_only)]
+            proof! {
                 lemma_kept_windows_order(self@, prefix@, offset as int, dropped_bits);
             }
             if query_window != prefix_window {
@@ -213,7 +241,8 @@ impl<'q> SearchBytes<'q> {
             }
             offset += 8;
         }
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             lemma_agreeing_prefix(self@, prefix@, offset as int);
         }
         Ordering::Equal
@@ -225,16 +254,18 @@ impl<'q> SearchBytes<'q> {
     /// a key ending inside them goes first, as every std byte string of the
     /// tree is at least as long.
     #[inline(always)]
-    pub(crate) fn cmp_shared(&self, shared: &[u8]) -> (ordering: Ordering)
+    #[cfg_attr(verus_only, verus_spec(ordering =>
         ensures
             is_std_cmp(
                 ordering,
                 self@.subrange(0, vstd::math::min(self@.len() as int, shared@.len() as int)),
                 shared@,
             ),
-    {
+    ))]
+    pub(crate) fn cmp_shared(&self, shared: &[u8]) -> Ordering {
         let ordering = self.cmp_prefix(shared);
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             lemma_truncation_orders_like_padding(self@, shared@);
         }
         match ordering {
@@ -245,13 +276,15 @@ impl<'q> SearchBytes<'q> {
 
     /// The 8 bytes of `bytes` that end at `end`, as a big-endian word.
     #[inline(always)]
-    fn word_ending_at(bytes: &[u8], end: usize) -> (word: u64)
+    #[cfg_attr(verus_only, verus_spec(word =>
         requires
             8 <= end <= bytes@.len(),
         ensures
             word == inline_key_at(bytes@, end - 8),
-    {
-        proof {
+    ))]
+    fn word_ending_at(bytes: &[u8], end: usize) -> u64 {
+        #[cfg(verus_only)]
+        proof! {
             lemma_eight_bytes(bytes@, end - 8);
             assert(bytes@.subrange(0, end as int).subrange(end - 8, end as int) =~= bytes@.subrange(
                 end - 8,
@@ -274,12 +307,13 @@ impl<'q> SearchBytes<'q> {
     /// The last word ends where the shorter string does and may start before
     /// the bytes left to compare: the bytes it repeats are equal.
     #[inline]
-    pub(crate) fn cmp_from(&self, stored: &[u8], equal_len: usize) -> (ordering: Ordering)
+    #[cfg_attr(verus_only, verus_spec(ordering =>
         requires
             agree_before(self@, stored@, equal_len as int),
         ensures
             is_std_cmp(ordering, self@, stored@),
-    {
+    ))]
+    pub(crate) fn cmp_from(&self, stored: &[u8], equal_len: usize) -> Ordering {
         let query = self.bytes;
         let both_len = query.len().min(stored.len());
         if equal_len < both_len && both_len < 8 {
@@ -287,7 +321,8 @@ impl<'q> SearchBytes<'q> {
             // by their zero-padded first window, then by length, which
             // breaks ties of only zeros.
             let (query_window, stored_window) = (query.inline_key_at(0), stored.inline_key_at(0));
-            proof {
+            #[cfg(verus_only)]
+            proof! {
                 lemma_inline_keys_order_strings(self@, stored@, 0);
                 if query_window == stored_window {
                     lemma_lengths_order_strings(self@, stored@, 8);
@@ -298,11 +333,12 @@ impl<'q> SearchBytes<'q> {
                 unequal => unequal,
             };
         }
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             axiom_byte_slice_fits_isize(query);
         }
         let mut compared = equal_len;
-        while compared < both_len
+        #[cfg_attr(verus_only, verus_spec(
             invariant
                 query@ == self@,
                 both_len == vstd::math::min(query@.len() as int, stored@.len() as int),
@@ -310,11 +346,13 @@ impl<'q> SearchBytes<'q> {
                 compared < both_len ==> 8 <= both_len,
                 agree_before(self@, stored@, compared as int),
             decreases both_len - compared,
-        {
+        ))]
+        while compared < both_len {
             let word_end = (compared + 8).min(both_len);
             let query_word = Self::word_ending_at(query, word_end);
             let stored_word = Self::word_ending_at(stored, word_end);
-            proof {
+            #[cfg(verus_only)]
+            proof! {
                 lemma_inline_keys_order_strings(self@, stored@, word_end - 8);
             }
             match query_word.cmp(&stored_word) {
@@ -322,11 +360,10 @@ impl<'q> SearchBytes<'q> {
                 unequal => return unequal,
             }
         }
-        proof {
+        #[cfg(verus_only)]
+        proof! {
             lemma_lengths_order_strings(self@, stored@, compared as int);
         }
         query.len().cmp(&stored.len())
     }
 }
-
-} // verus!

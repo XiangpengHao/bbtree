@@ -306,11 +306,13 @@ assumed whole.
 
 ### Verification
 
-With Verus, as bbtree's proofs (`design/08-fuzzing-verification.md`):
-proofs on pure functions over bytes, the async calls to the storage left
-thin and unproven. `cargo verus focus -p bbtree-store` checks them, in CI
-too (`verus.yml`). The specs sit with the code they describe; the lemmas
-that prove them are in `wal/lemmas.rs`, which only Verus reads.
+Verus checks the pure functions that operate on bytes. The proofs exclude
+asynchronous calls to storage. The specifications sit with the code they
+describe. Only Verus reads the lemmas in `wal/lemmas.rs`.
+
+CI runs `cargo verus focus -p bbtree-store --features verus` in `verus.yml`.
+The feature also enables `bbtree/verus` because Verus compiles both crates.
+The `focus` command checks only the store proofs.
 
 - **Records round-trip** (proven, `wal/record.rs`). `encode` appends a
   record's bytes; `decode` returns a record only if the bytes start with

@@ -35,8 +35,8 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@v14
 
       - name: Verify
-        run: nix develop .#verus -c cargo verus verify -p bbtree
+        run: nix develop .#verus -c cargo verus verify -p bbtree --features verus
 
       # Its own proofs only: `verify` would check bbtree's again.
       - name: Verify bbtree-store
-        run: nix develop .#verus -c cargo verus focus -p bbtree-store
+        run: nix develop .#verus -c cargo verus focus -p bbtree-store --features verus

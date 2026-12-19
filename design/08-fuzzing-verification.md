@@ -90,12 +90,14 @@ A crash a run finds is minimized (`cargo fuzz tmin`), then kept as
 
 ## What Verus proves
 
-Verus proves code that bbtree runs: the `proof` module (`bbtree/src/proof/`) holds
-the code with its specs and proofs, in `verus!` blocks, and the rest of the
-crate calls the code. A normal build erases the specs and proofs, so vstd,
-Verus's library of them, is purely ghost. Fuzzing
-samples inputs; a proof covers all of them, so proofs go where the inputs are
-unbounded and a bug gives wrong answers that no sanitizer sees.
+The `proof` module (`bbtree/src/proof/`) contains the Rust code that the
+tree calls, its specifications and its proofs. The `verus` feature adds
+`vstd`, the Verus standard library. Verus sets `verus_only` to include the
+specifications and proofs. Default builds use the same Rust code without
+`vstd`.
+
+Fuzzing samples inputs. A proof covers all inputs. We use proofs where the
+inputs are unbounded and a bug gives wrong answers that no sanitizer sees.
 
 - **Inline keys of the std key types** (`bbtree/src/proof/inline_key.rs`). The
   `InlineKey` impls for byte strings, `u64`, `u128`, `i64` and `i128` call
@@ -132,5 +134,8 @@ unbounded and a bug gives wrong answers that no sanitizer sees.
   agree in the bytes `cmp_from` skips; and `InlineKey::cmp_prefix`'s
   default, which integers use. Fuzzing and `check_invariants` cover those.
 
-Locally: `cargo verus verify` (about two seconds once vstd is verified;
-Verus comes from `flake.nix`), and `verusfmt` formats `bbtree/src/proof/`. CI: `.github/workflows/verus.yml`.
+`flake.nix` supplies Verus and `verusfmt`. CI checks the proofs in
+`.github/workflows/verus.yml`. The check takes about two seconds after
+Verus checks `vstd`.
+
+To check the proofs locally, run `cargo verus verify -p bbtree --features verus`.
