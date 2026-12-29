@@ -103,6 +103,7 @@ impl<K: Storable, V: Storable, S: InlineKeyStrategy<K>> FileFormat<K, V, S> {
         let source = match S::SOURCE {
             InlineKeySource::RecognizedStdTypes => 0,
             InlineKeySource::InlineKeyTrait { .. } => 1,
+            InlineKeySource::NoInlineKeys => 2,
         };
         let fields = [
             usize::BITS as usize,

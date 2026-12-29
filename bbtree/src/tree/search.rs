@@ -1,18 +1,20 @@
-//! Searches that need no node stack: exact-key lookups ([`Node::find`])
-//! and an insert's ordered search ([`Node::search_for_insert`]), and the
-//! values of the keys they find.
+//! Searches that need no node stack: exact-key lookups ([`Node::find`]),
+//! lookups of the entry nearest to a key ([`Node::find_nearest`]) and an
+//! insert's ordered search ([`Node::search_for_insert`]), and the values of
+//! the keys they find.
 //!
 //! A separator's value, and with inline keys its key, is in its head (D17,
 //! D49): reading or changing what a search found at a separator goes down
 //! its right edge to its head.
 
 use core::borrow::Borrow;
+use core::cmp::Ordering;
 
 use super::node::Node;
 use super::node::inline_keys::SearchKey;
 use super::node::internal::Internal;
 use super::node::leaf::Leaf;
-use super::node::{FirstEdge, LastEdge};
+use super::node::{FirstEdge, LastEdge, NodeEnd};
 use super::root::Tree;
 use crate::strategy::InlineKeyStrategy;
 
@@ -127,6 +129,46 @@ impl<K, V, S: InlineKeyStrategy<K>> Node<K, V, S> {
             .map(|index| Found::InLeaf(leaf, index))
     }
 
+    /// Searches down from this node for the entry nearest to `key`: for
+    /// [`LastEdge`], the last at or before it, and for [`FirstEdge`], the
+    /// first at or after it. It is what a range walk bounded by `key` hands
+    /// out first, found without the walk's node stacks (D61).
+    ///
+    /// Where the leaf has no such entry, the nearest is a separator: the last
+    /// one the descent passed on that side. As for [`Self::find`], `key`
+    /// must share what every key of the tree shares, which
+    /// [`Tree::find_nearest`] checks first.
+    fn find_nearest<End: NodeEnd, Q>(self, key: &SearchKey<'_, K, S, Q>) -> Option<Found<K, V, S>>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
+        let mut nearest_separator = None;
+        let mut node = self;
+        loop {
+            match node {
+                Node::Leaf(leaf) => {
+                    return match leaf.search(key) {
+                        Ok(index) => Some(index),
+                        Err(edge) => End::key_beside(edge, leaf.len()),
+                    }
+                    .map(|index| Found::InLeaf(leaf, index))
+                    .or(nearest_separator);
+                }
+                Node::Internal(internal) => match internal.search(key) {
+                    Ok(index) => return Some(Found::Separator(internal, index)),
+                    Err(edge) => {
+                        if let Some(index) = End::key_beside(edge, internal.len()) {
+                            nearest_separator = Some(Found::Separator(internal, index));
+                        }
+                        // SAFETY: a search returns an edge `<= len`.
+                        node = unsafe { internal.child_unchecked(edge) };
+                    }
+                },
+            }
+        }
+    }
+
     /// Searches for `key` in key order, returning the existing key, or the
     /// leaf and edge where it belongs. Unlike [`Self::find`]'s equality
     /// filter, the leaf search must establish where an absent key belongs.
@@ -189,6 +231,25 @@ impl<K, V, S: InlineKeyStrategy<K>> Tree<K, V, S> {
             return None;
         }
         root_page.node().find(&key, ()).map(Found::key_value)
+    }
+
+    /// The entry nearest to `key`: for [`LastEdge`], the last at or before
+    /// it, and for [`FirstEdge`], the first at or after it. A key that lacks
+    /// what every key of the tree shares (D50) lies before all of them or
+    /// after, so the nearest is the tree's last or first, or there is none.
+    pub(crate) fn find_nearest<End: NodeEnd, Q>(&self, key: &Q) -> Option<(&K, &V)>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
+        let root_page = self.root_page()?;
+        let key = SearchKey::new(key);
+        match (self.shared_prefix().place_outside(&key), End::IS_LAST) {
+            (None, _) => (root_page.node().find_nearest::<End, Q>(&key)).map(Found::key_value),
+            (Some(Ordering::Greater), true) => self.last_key_value(),
+            (Some(Ordering::Less), false) => self.first_key_value(),
+            (Some(_), _) => None,
+        }
     }
 
     /// The value of the entry whose key equals `key`, exclusive; see

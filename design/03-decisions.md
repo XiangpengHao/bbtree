@@ -1529,6 +1529,58 @@ Design in 16-bbtree-store.md.
   holding what it held; what to free then is the cache's policy, not
   designed yet.
 
+**D61. The entry nearest to a key is a descent, not a range.** (2026-12-29)
+
+- **What:** `last_at_or_before(key)` and `first_at_or_after(key)` on
+  `unsync::BBTreeMap`: what `range(..=key).next_back()` and
+  `range(key..).next()` answer. One stackless descent serves both
+  (`Node::find_nearest`), told apart by the `NodeEnd` it is given.
+- **Why:** a map from start to region is asked which region holds an
+  address, one entry at a time: a kernel asks on every page fault. A range
+  builds two node stacks of 248 bytes and checks where its ends meet, to
+  hand out one entry.
+- **How it needs no stack:** the nearest entry is in the leaf the search ends
+  at, or it is the last separator the descent passed on that side, which it
+  keeps as it goes.
+- **Measured** with D62's, below: 384 → 296 cycles, about what a `get`
+  takes.
+
+**D62. `WithoutInlineKey`: a map opts its keys out of inline keys.** (2026-12-29)
+
+- **What:** a third strategy, beside `Auto` and `WithInlineKey`, under which
+  no key has an inline key. It is a type, so it costs nothing: each
+  operation below takes as many instructions as with a key type `Auto`
+  doesn't recognize, and `Auto`'s take as many as before. It composes with
+  `Configured`; its internal pages are `PLAIN_INTERNAL_PAGE_SIZE`.
+- **Why:** integers have inline keys because vectors count them fast (D31).
+  Targets for kernels have no vector registers. A search there runs two
+  binary searches over the inline keys, then one over the integers that tie,
+  where one over the integers does. Addresses tie most: the 184 regions of a
+  `javac` process share 2 bytes, and the next 2 take 3 values.
+- **Measured** on a Ryzen 9 9900X, one run, built for
+  `x86_64-unknown-none` with POPCNT, LZCNT, BMI1 and BMI2 and linked into a
+  host program. Cycles [instructions] per operation on a map of those
+  regions with 128-byte values, each lookup waiting for the one before. The
+  first two rows ask for addresses inside regions, the others for starts:
+
+  | operation | `Auto` | `WithoutInlineKey` | std |
+  |---|--:|--:|--:|
+  | `range(..=key).next_back()` | 384 [625] | 177 [320] | 121 [184] |
+  | `last_at_or_before` | 296 [519] | 114 [200] | |
+  | `get` | 285 [512] | 112 [151] | 101 [146] |
+  | `remove`, then `insert` it back | 1,636 [1,349] | 1,230 [634] | 1,171 [644] |
+
+  The same way, `u64` → `u64`, `get`: 2,000 random keys 205 → 159; 200,000
+  random keys 391 → 378, where cache misses decide. Byte strings of 24
+  bytes keep a gain from inline keys there: 162 against 173 at 300 keys,
+  1,014 against 1,060 at 200,000.
+- **Why `Auto` doesn't choose it by target:** a kernel that sizes nodes to
+  its frames sets `INTERNAL_PAGE_SIZE`, and its integer maps would then
+  take pages of `PLAIN_INTERNAL_PAGE_SIZE` instead, unasked.
+- **Not for the shared map,** whose racing readers read internal nodes that
+  must keep no keys (D49): it panics when made, as for any key type without
+  inline keys.
+
 ## Navigation
 
 **D11. No parent pointers; iterators use a node stack.** (2026-10-07)
