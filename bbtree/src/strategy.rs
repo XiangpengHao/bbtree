@@ -5,8 +5,8 @@
 //! entries ([`LeafAnnex`], `leaf_annex.rs`). Those modules each own one of
 //! these ideas; this one owns the bundle and the strategies that make one:
 //!
-//! - [`Auto`], the default, and [`WithInlineKey`] choose the inline keys,
-//!   with every other part at its default;
+//! - [`Auto`], the default, [`WithInlineKey`] and [`WithoutInlineKey`]
+//!   choose the inline keys, with every other part at its default;
 //! - [`Configured`] gives a strategy another node config;
 //! - [`WithLeafAnnex`] gives a strategy a leaf annex.
 
@@ -54,10 +54,38 @@ pub struct Auto;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WithInlineKey;
 
-/// Which keys of a map with keys `K` have inline keys: [`Auto`] or
-/// [`WithInlineKey`], with the default [`NodeConfig`], or either of them
-/// with another, [`Configured`]; and what its leaves keep besides,
-/// [`WithLeafAnnex`]. These are the only implementations.
+/// The opt-out strategy: no key has an inline key, not even those [`Auto`]
+/// recognizes. The choice is the map's type, so it costs nothing at run
+/// time: nodes keep no room for inline keys, and searches compare the keys
+/// alone, as in a map whose key type has no inline key (D62).
+///
+/// For integer keys where the build target has no vector registers, as
+/// targets for kernels don't (`x86_64-unknown-none`). A search over inline
+/// keys there takes as many steps as one over the integers, and then
+/// compares the integers whose inline keys tie:
+///
+/// ```
+/// use bbtree::{WithoutInlineKey, unsync::BBTreeMap};
+///
+/// type AddressMap<V> = BBTreeMap<u64, V, WithoutInlineKey>;
+///
+/// let mut regions = AddressMap::with_strategy(WithoutInlineKey);
+/// regions.insert(0x1000, "code");
+/// assert_eq!(regions.last_at_or_before(&0x1fff), Some((&0x1000, &"code")));
+/// ```
+///
+/// With vector registers, integers search faster with inline keys. Byte
+/// strings do without them too, as their inline keys save reading the heap.
+/// A [`BBTreeMap`](crate::BBTreeMap) that threads share needs inline keys,
+/// and panics if it is made with this strategy.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WithoutInlineKey;
+
+/// Which keys of a map with keys `K` have inline keys: [`Auto`],
+/// [`WithInlineKey`] or [`WithoutInlineKey`], with the default
+/// [`NodeConfig`], or any of them with another, [`Configured`]; and what its
+/// leaves keep besides, [`WithLeafAnnex`]. These are the only
+/// implementations.
 ///
 /// [`NodeConfig`]: crate::NodeConfig
 /// [`Configured`]: crate::Configured
@@ -76,11 +104,15 @@ impl<K: InlineKey> InlineKeyStrategy<K> for WithInlineKey {
     type LeafAnnex = ();
 }
 
+impl<K> InlineKeyStrategy<K> for WithoutInlineKey {
+    type LeafAnnex = ();
+}
+
 /// What a strategy tells the nodes, kept out of the public API.
 pub(crate) mod sealed {
     use core::cmp::Ordering;
 
-    use super::{Auto, WithInlineKey};
+    use super::{Auto, WithInlineKey, WithoutInlineKey};
     use crate::inline_key::{InlineKey, InlineWidth, InlineWord};
     use crate::node_config::{DefaultNodeConfig, NodeConfig};
 
@@ -104,6 +136,8 @@ pub(crate) mod sealed {
             cmp_from: Option<fn(&K, &K, usize) -> Ordering>,
             cmp_prefix: fn(&K, &[u8]) -> Ordering,
         },
+        /// No key has an inline key ([`WithoutInlineKey`]).
+        NoInlineKeys,
     }
 
     pub trait Sealed<K> {
@@ -148,11 +182,16 @@ pub(crate) mod sealed {
         };
         type Config = DefaultNodeConfig;
     }
+
+    impl<K> Sealed<K> for WithoutInlineKey {
+        const SOURCE: InlineKeySource<K> = InlineKeySource::NoInlineKeys;
+        type Config = DefaultNodeConfig;
+    }
 }
 
 /// The strategy whose inline keys are strategy `S`'s, and whose nodes are
-/// built as config `C` says: `Configured<Auto, C>` or
-/// `Configured<WithInlineKey, C>`.
+/// built as config `C` says: `Configured<Auto, C>`,
+/// `Configured<WithInlineKey, C>` or `Configured<WithoutInlineKey, C>`.
 pub struct Configured<S, C>(PhantomData<fn() -> (S, C)>);
 
 impl<S, C> Configured<S, C> {

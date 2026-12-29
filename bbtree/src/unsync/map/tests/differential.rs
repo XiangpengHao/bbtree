@@ -66,7 +66,8 @@ where
         &self.ours
     }
 
-    /// Looks `key` up by a borrowed form of the keys in both maps.
+    /// Looks `key` and the entries nearest to it up by a borrowed form of the
+    /// keys in both maps.
     pub(super) fn get_borrowed<Q>(&self, key: &Q)
     where
         K: Borrow<Q>,
@@ -75,6 +76,16 @@ where
         assert_eq!(self.ours.get(key), self.theirs.get(key));
         assert_eq!(self.ours.get_key_value(key), self.theirs.get_key_value(key));
         assert_eq!(self.ours.contains_key(key), self.theirs.contains_key(key));
+        let up_to_key = (Bound::Unbounded, Bound::Included(key));
+        assert_eq!(
+            self.ours.last_at_or_before(key),
+            self.theirs.range::<Q, _>(up_to_key).next_back()
+        );
+        let from_key = (Bound::Included(key), Bound::Unbounded);
+        assert_eq!(
+            self.ours.first_at_or_after(key),
+            self.theirs.range::<Q, _>(from_key).next()
+        );
     }
 
     /// Removes `key` by a borrowed form of the keys from both maps.

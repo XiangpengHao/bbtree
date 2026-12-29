@@ -8,7 +8,7 @@
 //!
 //! | keys | inline keys, leaf / internal | also stored | keys whose inline keys tie |
 //! |---|---|---|---|
-//! | without inline keys | none | nothing | `Ord` (D19) |
+//! | without inline keys, and every key under `WithoutInlineKey` (D62) | none | nothing | `Ord` (D19) |
 //! | std integers | the impl's width in both | nothing | `Ord` (D19) |
 //! | every key under `WithInlineKey` | the impl's width in both; 8 / 4 with `cmp_from` (D43) | leaf: hash tags, if the impl has them and they fit (D36) | `Ord` (D19), or the impl's `cmp_from` past the tie |
 //! | std byte arrays | 2 / 2 (D32) | nothing | bytes; an exact-key lookup's one candidate all at once (D38) |

@@ -8,12 +8,20 @@ extern crate alloc;
 
 use alloc::boxed::Box;
 
-use bbtree::{Auto, BBTreeMap, Global, unsync};
+use bbtree::{Auto, BBTreeMap, Global, InlineKeyStrategy, WithoutInlineKey, unsync};
 
 /// How many of `keys` an unsync map of them holds, looked up one at a time
-/// and in a batch, and how many lie in a range.
+/// and in a batch, how many lie in a range, and how many have another beside
+/// them: with inline keys and without.
 pub fn integer_keys(keys: &[u64]) -> usize {
-    let mut map = unsync::BBTreeMap::new();
+    integer_keys_in(unsync::BBTreeMap::new(), keys)
+        + integer_keys_in(unsync::BBTreeMap::with_strategy(WithoutInlineKey), keys)
+}
+
+fn integer_keys_in<S: InlineKeyStrategy<u64>>(
+    mut map: unsync::BBTreeMap<u64, u64, S>,
+    keys: &[u64],
+) -> usize {
     for &key in keys {
         map.insert(key, key);
     }
@@ -22,7 +30,10 @@ pub fn integer_keys(keys: &[u64]) -> usize {
     let batch = map.get_many([&1, &2, &3, &4]).iter().flatten().count();
     let ranged = map.range(3..9).count();
     map.remove(&3);
-    found + batch + ranged
+    let beside = (keys.iter())
+        .filter(|&key| map.last_at_or_before(key).is_some() && map.first_at_or_after(key).is_some())
+        .count();
+    found + batch + ranged + beside
 }
 
 /// How many of `keys` an unsync map of byte strings holds.
