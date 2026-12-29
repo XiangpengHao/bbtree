@@ -130,6 +130,7 @@ impl<K> KeyInliner<K> {
                 cmp_from,
                 cmp_prefix,
             }),
+            InlineKeySource::NoInlineKeys => None,
         }
     }
 
@@ -794,7 +795,7 @@ mod tests {
         Window, WindowedKey,
     };
     use crate::inline_key::{InlineKey, InlineWidth, InlineWord};
-    use crate::strategy::{Auto, WithInlineKey};
+    use crate::strategy::{Auto, WithInlineKey, WithoutInlineKey};
     use crate::tree::node::internal::Internal;
     use crate::tree::node::leaf::Leaf;
     use crate::tree::test_support::TestRng;
@@ -946,6 +947,13 @@ mod tests {
         assert!(has_inline_keys::<String, WithInlineKey>());
         assert!(has_inline_keys::<u64, WithInlineKey>());
         assert!(has_inline_keys::<i128, WithInlineKey>());
+    }
+
+    #[test]
+    fn without_inline_key_gives_no_key_inline_keys() {
+        assert!(!has_inline_keys::<u64, WithoutInlineKey>());
+        assert!(!has_inline_keys::<String, WithoutInlineKey>());
+        assert!(!has_inline_keys::<UserName, WithoutInlineKey>());
     }
 
     /// Heap-backed byte strings keep all 8 bytes in leaves, arrays keep 2;

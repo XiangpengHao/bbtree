@@ -35,6 +35,7 @@ use crate::allocator::{Allocator, Global, InsertError};
 use crate::strategy::{Auto, InlineKeyStrategy};
 #[cfg(any(test, feature = "inspect"))]
 use crate::tree::inspect::TreeView;
+use crate::tree::node::{FirstEdge, LastEdge};
 use crate::tree::node_stack::KeySide;
 use crate::tree::root::Tree;
 
@@ -58,14 +59,15 @@ pub use iter_mut::{IterMut, RangeMut, ValuesMut};
 /// register, which searches compare first. By default ([`Auto`]), std byte
 /// strings, 16-, 20- and 32-byte arrays, and 64- and 128-bit integers have
 /// them, and other keys don't. [`WithInlineKey`] gives them to any
-/// key type that implements [`InlineKey`]. Either way, every method behaves
-/// as std's.
+/// key type that implements [`InlineKey`], and [`WithoutInlineKey`] to none.
+/// Whichever it is, every method behaves as std's.
 ///
 /// Its nodes come from the allocator `A`: by default ([`Global`]), the
 /// global allocator; [`BBTreeMap::new_in`] takes another.
 ///
 /// [`std::collections::BTreeMap`]: https://doc.rust-lang.org/std/collections/struct.BTreeMap.html
 /// [`WithInlineKey`]: crate::WithInlineKey
+/// [`WithoutInlineKey`]: crate::WithoutInlineKey
 /// [`InlineKey`]: crate::InlineKey
 ///
 /// # Examples
@@ -250,6 +252,54 @@ impl<K, V, S: InlineKeyStrategy<K>, A: Allocator + Clone> BBTreeMap<K, V, S, A> 
         Q: Ord + ?Sized,
     {
         self.tree.find(key)
+    }
+
+    /// Returns the last key-value pair whose key is at or before `key`: that
+    /// of `key` itself, if the map has it, or else of the greatest key less
+    /// than it. The same as `range(..=key).next_back()`, but faster: it sets
+    /// up no range.
+    ///
+    /// # Examples
+    ///
+    /// Which of the regions that start at the map's keys holds an address:
+    ///
+    /// ```
+    /// use bbtree::unsync::BBTreeMap;
+    ///
+    /// let regions = BBTreeMap::from([(0x1000, "code"), (0x4000, "heap")]);
+    /// assert_eq!(regions.last_at_or_before(&0x1000), Some((&0x1000, &"code")));
+    /// assert_eq!(regions.last_at_or_before(&0x4fff), Some((&0x4000, &"heap")));
+    /// assert_eq!(regions.last_at_or_before(&0xfff), None);
+    /// ```
+    pub fn last_at_or_before<Q>(&self, key: &Q) -> Option<(&K, &V)>
+    where
+        K: Borrow<Q> + Ord,
+        Q: Ord + ?Sized,
+    {
+        self.tree.find_nearest::<LastEdge, Q>(key)
+    }
+
+    /// Returns the first key-value pair whose key is at or after `key`: that
+    /// of `key` itself, if the map has it, or else of the least key greater
+    /// than it. The same as `range(key..).next()`, but faster: it sets up no
+    /// range.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use bbtree::unsync::BBTreeMap;
+    ///
+    /// let regions = BBTreeMap::from([(0x1000, "code"), (0x4000, "heap")]);
+    /// assert_eq!(regions.first_at_or_after(&0x1000), Some((&0x1000, &"code")));
+    /// assert_eq!(regions.first_at_or_after(&0x1001), Some((&0x4000, &"heap")));
+    /// assert_eq!(regions.first_at_or_after(&0x4001), None);
+    /// ```
+    pub fn first_at_or_after<Q>(&self, key: &Q) -> Option<(&K, &V)>
+    where
+        K: Borrow<Q> + Ord,
+        Q: Ord + ?Sized,
+    {
+        self.tree.find_nearest::<FirstEdge, Q>(key)
     }
 
     /// Returns the first key-value pair in the map. The key in this pair is

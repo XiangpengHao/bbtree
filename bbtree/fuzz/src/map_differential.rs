@@ -198,7 +198,8 @@ enum MapOperation {
         count: u8,
         value: u16,
     },
-    /// `get`, `get_key_value` and `contains_key`.
+    /// `get`, `get_key_value`, `contains_key`, and the entries nearest to the
+    /// key.
     Get {
         key: KeyRecipe,
     },
@@ -646,6 +647,16 @@ where
         assert_eq!(self.ours.get(key), self.theirs.get(key));
         assert_eq!(self.ours.get_key_value(key), self.theirs.get_key_value(key));
         assert_eq!(self.ours.contains_key(key), self.theirs.contains_key(key));
+        let up_to_key = (Bound::Unbounded, Bound::Included(key));
+        assert_eq!(
+            self.ours.last_at_or_before(key),
+            self.theirs.range::<Q, _>(up_to_key).next_back()
+        );
+        let from_key = (Bound::Included(key), Bound::Unbounded);
+        assert_eq!(
+            self.ours.first_at_or_after(key),
+            self.theirs.range::<Q, _>(from_key).next()
+        );
     }
 
     fn walk(&self, source: WalkSource, steps: Steps, finish: WalkFinish) {
@@ -739,8 +750,7 @@ where
     }
 }
 
-/// `get`, `get_key_value` and `contains_key` through a borrowed form of the
-/// key, in both maps.
+/// [`MirroredMaps::assert_same_lookup`] through a borrowed form of the key.
 struct BorrowedGet<'m, 'i, K, V, S: InlineKeyStrategy<K>>(&'m MirroredMaps<'i, K, V, S>);
 
 impl<K: FuzzKey, V: FuzzValue, S: FuzzStrategy<K>> BorrowedLookup<K>

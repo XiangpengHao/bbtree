@@ -26,7 +26,7 @@ use std::vec::Vec;
 use super::differential::{MirroredMaps, Workload};
 use super::prefix::shared_prefix_key;
 use crate::inline_key::{InlineKey, InlineWidth, InlineWord};
-use crate::strategy::WithInlineKey;
+use crate::strategy::{WithInlineKey, WithoutInlineKey};
 use crate::tree::test_support::{DropLedger, FromNumber, HashTagCase, TestRng, Tracked};
 use crate::unsync::map::BBTreeMap;
 
@@ -318,6 +318,16 @@ fn integer_keys_match_std() {
     workload.run::<i64, u64, WithInlineKey>(77);
     workload.run::<u128, u64, WithInlineKey>(78);
     workload.run::<i128, (), WithInlineKey>(79);
+}
+
+/// Keys that `Auto` recognizes, opted out: integers, and strings, which the
+/// nodes then compare whole.
+#[test]
+fn keys_opted_out_of_inline_keys_match_std() {
+    // Nodes hold more integers than strings, and more yet on 32-bit targets,
+    // whose edges are smaller: leaves 2 below the root take more keys.
+    Workload::new(10_000, 1 << 14).run::<u64, u64, WithoutInlineKey>(84);
+    Workload::new(10_000, 1 << 13).run::<String, u64, WithoutInlineKey>(85);
 }
 
 /// An array's exact-key lookup may confirm its one candidate, the key whose

@@ -49,7 +49,9 @@ pub use inline_key::{InlineKey, InlineWidth, InlineWord};
 pub use leaf_annex::LeafAnnex;
 pub use map::BBTreeMap;
 pub use node_config::NodeConfig;
-pub use strategy::{Auto, Configured, InlineKeyStrategy, WithInlineKey, WithLeafAnnex};
+pub use strategy::{
+    Auto, Configured, InlineKeyStrategy, WithInlineKey, WithLeafAnnex, WithoutInlineKey,
+};
 pub use tree::node::annexed_leaf::AnnexedLeaf;
 
 /// Read-only views of a map's nodes, as the map stores them, from
