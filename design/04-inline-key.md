@@ -260,8 +260,9 @@ slot; on x86-64 without SSE2, a binary search.**
   (`x86_64-unknown-none`) have no vector registers, so the count compares
   every slot up to the capacity one at a time, where a binary search
   probes `log2(len)` of them. There two branchless binary searches find the
-  run, the second from where the first ends. Not measured: the target runs
-  only in a kernel.
+  run, the second from where the first ends. Measured since (D62): for
+  integers they cost more than a search over the keys themselves, which
+  `WithoutInlineKey` gives.
 - **No early-exit scan** (stop at the first inline key not below the
   target): it mispredicts about once per node, where it stops; with
   AVX-512 it was 6–18% slower than the count on every get.

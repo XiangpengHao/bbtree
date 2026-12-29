@@ -543,6 +543,18 @@ pub(crate) trait NodeEnd {
     fn edge<K, V, S>(node: Node<K, V, S>) -> usize {
         if Self::IS_LAST { node.len() } else { 0 }
     }
+
+    /// The key beside `edge`, of a node of `len` keys: for [`LastEdge`], the
+    /// last of those left of it, and for [`FirstEdge`], the first of those
+    /// right of it. `None` if there is none.
+    #[inline(always)]
+    fn key_beside(edge: usize, len: usize) -> Option<usize> {
+        if Self::IS_LAST {
+            edge.checked_sub(1)
+        } else {
+            (edge < len).then_some(edge)
+        }
+    }
 }
 
 pub(crate) enum FirstEdge {}

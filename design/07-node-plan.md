@@ -39,7 +39,7 @@ documented with its reason:
 
 | keys | inline keys, leaf / internal | also stored | search over tied inline keys |
 |---|---|---|---|
-| without inline keys | none | nothing | as the key type picks (D19) |
+| without inline keys, and every key under `WithoutInlineKey` (D62) | none | nothing | as the key type picks (D19) |
 | std integers | the impl's width in both | nothing | as the key type picks (D19) |
 | every key under `WithInlineKey` | the impl's width in both; 8 / 4 with `cmp_from` (D43) | leaf: hash tags, if the impl has them and they fit (D36) | as the key type picks (D19); past the tie with `cmp_from` |
 | std byte arrays | 2 / 2 (D32) | nothing | binary; one candidate compares whole (D38) |

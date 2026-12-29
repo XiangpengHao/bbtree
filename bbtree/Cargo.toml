@@ -8,8 +8,7 @@ repository = "https://github.com/XiangpengHao/bbtree"
 readme = "../README.md"
 
 [dependencies]
-# Verus's specs and proofs, purely ghost, gone after compilation.
-vstd = { version = "=0.0.0-2026-11-01-0251", default-features = false }
+vstd = { version = "=0.0.0-2026-11-01-0251", optional = true, default-features = false }
 serde = { version = "1.0", default-features = false, optional = true }
 
 [dev-dependencies]
@@ -23,6 +22,7 @@ shuttle = "0.9.7"
 
 [features]
 default = ["std"]
+verus = ["dep:vstd"]
 # What an OS offers: a thread waiting for another's latch yields to the
 # scheduler once a short spin hasn't freed it (`src/tree/interleaving.rs`).
 # Without it, the wait spins. The crate is `no_std` either way.
