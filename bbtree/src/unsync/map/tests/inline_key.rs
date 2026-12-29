@@ -324,9 +324,10 @@ fn integer_keys_match_std() {
 /// nodes then compare whole.
 #[test]
 fn keys_opted_out_of_inline_keys_match_std() {
-    let workload = Workload::new(10_000, 1 << 13);
-    workload.run::<u64, u64, WithoutInlineKey>(84);
-    workload.run::<String, u64, WithoutInlineKey>(85);
+    // Nodes hold more integers than strings, and more yet on 32-bit targets,
+    // whose edges are smaller: leaves 2 below the root take more keys.
+    Workload::new(10_000, 1 << 14).run::<u64, u64, WithoutInlineKey>(84);
+    Workload::new(10_000, 1 << 13).run::<String, u64, WithoutInlineKey>(85);
 }
 
 /// An array's exact-key lookup may confirm its one candidate, the key whose
