@@ -12,6 +12,7 @@ use core::fmt;
 use std::error::Error;
 use std::io;
 
+#[cfg(verus_only)]
 mod lemmas;
 mod record;
 mod storage;

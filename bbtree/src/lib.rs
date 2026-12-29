@@ -14,6 +14,16 @@
 #![no_std]
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
+// Verus attaches loop invariants to while expressions.
+#![cfg_attr(verus_only, feature(proc_macro_hygiene))]
+
+#[cfg(all(verus_only, not(feature = "verus")))]
+compile_error!("Pass `--features verus` to `cargo verus` to verify bbtree.");
+
+// Silence nightly Cargo's `unused_dependencies` when `--all-features` /
+// `--features verus` is built outside `cargo verus`.
+#[cfg(all(feature = "verus", not(verus_only)))]
+use vstd as _;
 
 extern crate alloc;
 

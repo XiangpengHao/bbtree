@@ -1,7 +1,7 @@
 //! Code that Verus proves, with its specs and proofs
 //! (`design/08-fuzzing-verification.md`), which the rest of the crate calls.
-//! `cargo verus verify` checks the proofs; a normal build erases every spec
-//! and proof, leaving only the code.
+//! `cargo verus verify -p bbtree --features verus` checks the proofs.
+//! Ordinary builds exclude the specifications and proofs.
 //!
 //! - [`ProvenInlineKey`]: the std key types' inline keys, which their
 //!   `InlineKey` impls return.

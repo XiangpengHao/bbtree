@@ -58,8 +58,20 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
+      - name: Check that Verus stays optional
+        run: |
+          tree=$(cargo tree --locked -p bbtree -p bbtree-store -e normal --prefix none)
+          if grep -E '^(vstd |verus_)' <<< "$tree"; then
+            echo "::error::The default build depends on Verus."
+            exit 1
+          fi
+
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # Ensure the workspace compiles and lints cleanly with `verus` off.
+      - name: Clippy (default features)
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       # The library without its default `std` feature: still `no_std` (D3).
       - name: Clippy without std

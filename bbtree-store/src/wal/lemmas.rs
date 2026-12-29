@@ -3,22 +3,14 @@
 //! (`design/bbtree-store/01-wal.md`, "Verification"). One lemma states a
 //! property of its own: a scan picks up where it stopped
 //! (`WalTail::lemma_scan_in_two`).
-use vstd::prelude::*;
-
-use super::record::StoredRecord;
-use super::tail::WalTail;
-
-#[cfg(verus_only)]
 use vstd::bytes::{
     lemma_auto_spec_u32_to_from_le_bytes, lemma_auto_spec_u64_to_from_le_bytes,
     spec_u32_from_le_bytes, spec_u32_to_le_bytes, spec_u64_from_le_bytes, spec_u64_to_le_bytes,
 };
+use vstd::prelude::*;
 
-#[cfg(verus_only)]
-use super::record::RecordAddress;
-#[cfg(verus_only)]
-use super::tail::{FILE_HEADER, FILE_HEADER_LEN};
-#[cfg(verus_only)]
+use super::record::{RecordAddress, StoredRecord};
+use super::tail::{FILE_HEADER, FILE_HEADER_LEN, WalTail};
 use super::trusted::Crc32c;
 
 verus! {
